@@ -54,7 +54,7 @@ Algorithms.ClearCaches()
 
 ## Benchmarks
 
-Measured with `luau.exe --codegen -O2` (Luau 0.748, x64, pure Luau). All modules compile with 0 register-allocation errors on both `x64_ms` and `a64`.
+Measured with `luau.exe --codegen -O2` (Luau 0.749, x64, pure Luau). All modules compile with 0 register-allocation errors on both `x64_ms` and `a64`.
 
 ### Checksums
 
