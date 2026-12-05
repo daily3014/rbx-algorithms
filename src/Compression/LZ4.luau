@@ -11,7 +11,9 @@
 
 	The 16 KB hash table (4,096 u32 slots) is allocated lazily on first
 	compression and released by ClearCaches. Hashing stays purely in the uint32
-	domain with single-instruction ARM64 masks (0x3FFC).
+	domain with single-instruction ARM64 masks (0x3FFC). Short literal runs are
+	moved as one 8-byte word: MF_LIMIT and LAST_LITERALS leave 8 more bytes in
+	both buffers after any run that has a match.
 
 	Return type: { Compress, Decompress, CompressBlock, DecompressBlock, MaxCompressedSize, ClearCaches }
 	Example usage:
@@ -169,9 +171,9 @@ local function CompressBlockCore(
 		local LitLen = Ip - Anchor
 		local TokenPos = OutPos
 		OutPos += 1
+		local Token = bit32.lshift(math.min(LitLen, 15), 4)
 
 		if LitLen >= 15 then
-			buffer.writeu8(Dst, TokenPos, 0xF0)
 			local Rem = LitLen - 15
 			while Rem >= 255 do
 				buffer.writeu8(Dst, OutPos, 255)
@@ -180,14 +182,14 @@ local function CompressBlockCore(
 			end
 			buffer.writeu8(Dst, OutPos, Rem)
 			OutPos += 1
-		else
-			buffer.writeu8(Dst, TokenPos, bit32.lshift(LitLen, 4))
 		end
 
-		if LitLen > 0 then
+		if LitLen <= 8 then
+			buffer.writef64(Dst, OutPos, buffer.readf64(Src, Anchor))
+		else
 			CopyShort(Dst, OutPos, Src, Anchor, LitLen)
-			OutPos += LitLen
 		end
+		OutPos += LitLen
 
 		buffer.writeu16(Dst, OutPos, Ip - Ref)
 		OutPos += 2
@@ -215,7 +217,7 @@ local function CompressBlockCore(
 
 		local MatchLen = (Ip - MatchStart) - MIN_MATCH
 		if MatchLen >= 15 then
-			buffer.writeu8(Dst, TokenPos, bit32.bor(buffer.readu8(Dst, TokenPos), 0x0F))
+			buffer.writeu8(Dst, TokenPos, Token + 15)
 			local Rem = MatchLen - 15
 			while Rem >= 255 do
 				buffer.writeu8(Dst, OutPos, 255)
@@ -225,7 +227,7 @@ local function CompressBlockCore(
 			buffer.writeu8(Dst, OutPos, Rem)
 			OutPos += 1
 		else
-			buffer.writeu8(Dst, TokenPos, bit32.bor(buffer.readu8(Dst, TokenPos), MatchLen))
+			buffer.writeu8(Dst, TokenPos, Token + MatchLen)
 		end
 
 		Anchor = Ip
@@ -297,21 +299,18 @@ local function DecompressBlockCore(
 			end
 		end
 
-		if Ip + LitLen > SrcEnd or Op + LitLen > DstLen then
+		if LitLen <= 8 and Ip + 8 <= SrcEnd and Op + 8 <= DstLen then
+			buffer.writef64(Dst, Op, buffer.readf64(Src, Ip))
+		elseif Ip + LitLen > SrcEnd or Op + LitLen > DstLen then
 			return -1
-		end
-		if LitLen > 0 then
+		elseif LitLen > 0 then
 			CopyShort(Dst, Op, Src, Ip, LitLen)
-			Ip += LitLen
-			Op += LitLen
 		end
-
-		if Ip >= SrcEnd then
-			break
-		end
+		Ip += LitLen
+		Op += LitLen
 
 		if Ip + 2 > SrcEnd then
-			return -1
+			return if Ip >= SrcEnd then Op else -1
 		end
 		local Offset = buffer.readu16(Src, Ip)
 		Ip += 2
@@ -334,12 +333,20 @@ local function DecompressBlockCore(
 			end
 		end
 
-		if Op + MatchLen > DstLen then
-			return -1
-		end
-
 		local MatchPos = Op - Offset
-		if Offset >= MatchLen then
+		if Offset >= 8 and MatchLen <= 16 and Op + 16 <= DstLen then
+			buffer.writef64(Dst, Op, buffer.readf64(Dst, MatchPos))
+			buffer.writef64(Dst, Op + 8, buffer.readf64(Dst, MatchPos + 8))
+			Op += MatchLen
+		elseif Offset >= 8 and MatchLen <= 32 and Op + 32 <= DstLen then
+			buffer.writef64(Dst, Op, buffer.readf64(Dst, MatchPos))
+			buffer.writef64(Dst, Op + 8, buffer.readf64(Dst, MatchPos + 8))
+			buffer.writef64(Dst, Op + 16, buffer.readf64(Dst, MatchPos + 16))
+			buffer.writef64(Dst, Op + 24, buffer.readf64(Dst, MatchPos + 24))
+			Op += MatchLen
+		elseif Op + MatchLen > DstLen then
+			return -1
+		elseif Offset >= MatchLen then
 			CopyShort(Dst, Op, Dst, MatchPos, MatchLen)
 			Op += MatchLen
 		elseif Offset == 1 then

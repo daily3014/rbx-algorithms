@@ -1,8 +1,9 @@
 --!strict
 
 --[=[
-	Compression tests: roundtrip, overlap/RLE, incompressible data, and corrupt
-	input rejection for Compression/LZ4.
+	Compression tests for Compression/LZ4: roundtrip, overlap/RLE, incompressible
+	data, random valid blocks checked against a slow byte-by-byte decoder, and
+	corrupt, cut or too-big input failing cleanly.
 
 	Run with: luau.exe --codegen -O2 scripts/test-runner.luau
 --]=]
@@ -17,6 +18,152 @@ local function BuffersEqual(A: buffer, B: buffer): boolean
 		return false
 	end
 	return buffer.tostring(A) == buffer.tostring(B)
+end
+
+local Generator = { State = 0x2545F491 }
+
+local function Next(Range: number): number
+	local State = Generator.State
+	State = bit32.bxor(State, bit32.lshift(State, 13))
+	State = bit32.bxor(State, bit32.rshift(State, 17))
+	State = bit32.bxor(State, bit32.lshift(State, 5))
+	Generator.State = State
+	return State % Range
+end
+
+local function MixedText(Size: number): buffer
+	local Words = { "Heartbeat", "Render", "Script_", "::Commit", "frame", "TS::JobStep", " ", "\0\0\0\0" }
+	local Out = buffer.create(Size + 64)
+	local At = 0
+	while At < Size do
+		local Choice = Next(3)
+		if Choice == 0 then
+			local Word = Words[Next(#Words) + 1]
+			buffer.writestring(Out, At, Word)
+			At += string.len(Word)
+		elseif Choice == 1 and At > 2000 then
+			local Length = 8 + Next(53)
+			buffer.copy(Out, At, Out, At - 8 - Next(1990), Length)
+			At += Length
+		else
+			local Period = 4 + Next(4)
+			for Index = 0, Period - 1 do
+				buffer.writeu8(Out, At + Index, Next(256))
+			end
+			local Length = Period * (2 + Next(6))
+			for Index = Period, Length - 1 do
+				buffer.writeu8(Out, At + Index, buffer.readu8(Out, At + Index - Period))
+			end
+			At += Length
+		end
+	end
+	local Exact = buffer.create(Size)
+	buffer.copy(Exact, 0, Out, 0, Size)
+	return Exact
+end
+
+local function ReadExtraLength(Block: buffer, At: number, Length: number): (number, number)
+	local Cursor = At
+	local Total = Length
+	repeat
+		local Extra = buffer.readu8(Block, Cursor)
+		Cursor += 1
+		Total += Extra
+	until Extra ~= 255
+	return Total, Cursor
+end
+
+local function SlowDecode(Block: buffer, Size: number): buffer
+	local Output = buffer.create(Size)
+	local BlockLength = buffer.len(Block)
+	local At = 0
+	local Out = 0
+	while At < BlockLength do
+		local Token = buffer.readu8(Block, At)
+		At += 1
+
+		local Literals = bit32.rshift(Token, 4)
+		if Literals == 15 then
+			Literals, At = ReadExtraLength(Block, At, Literals)
+		end
+		for _ = 1, Literals do
+			buffer.writeu8(Output, Out, buffer.readu8(Block, At))
+			Out += 1
+			At += 1
+		end
+		if At == BlockLength then
+			break
+		end
+
+		local Distance = buffer.readu16(Block, At)
+		At += 2
+		local Length = bit32.band(Token, 15) + 4
+		if Length == 19 then
+			Length, At = ReadExtraLength(Block, At, Length)
+		end
+		for _ = 1, Length do
+			buffer.writeu8(Output, Out, buffer.readu8(Output, Out - Distance))
+			Out += 1
+		end
+	end
+	return Output
+end
+
+local function WriteExtraLength(Block: buffer, At: number, Remaining: number): number
+	local Cursor = At
+	local Left = Remaining
+	while Left >= 255 do
+		buffer.writeu8(Block, Cursor, 255)
+		Cursor += 1
+		Left -= 255
+	end
+	buffer.writeu8(Block, Cursor, Left)
+	return Cursor + 1
+end
+
+local function RandomBlock(Sequences: number): (buffer, number)
+	local Block = buffer.create(Sequences * 320 + 64)
+	local At = 0
+	local Out = 0
+	for Sequence = 1, Sequences + 1 do
+		local Literals = if Next(4) == 0 then Next(300) else Next(17)
+		if Out == 0 then
+			Literals = math.max(Literals, 1)
+		end
+		local Length = if Next(3) == 0 then 4 + Next(300) else 4 + Next(29)
+		local IsLast = Sequence > Sequences
+		local MatchCode = if IsLast then 0 else math.min(Length - 4, 15)
+
+		buffer.writeu8(Block, At, math.min(Literals, 15) * 16 + MatchCode)
+		At += 1
+		if Literals >= 15 then
+			At = WriteExtraLength(Block, At, Literals - 15)
+		end
+		for _ = 1, Literals do
+			buffer.writeu8(Block, At, Next(256))
+			At += 1
+		end
+		Out += Literals
+		if IsLast then
+			break
+		end
+
+		buffer.writeu16(Block, At, 1 + Next(math.min(Out, 70)))
+		At += 2
+		if Length - 4 >= 15 then
+			At = WriteExtraLength(Block, At, Length - 19)
+		end
+		Out += Length
+	end
+
+	local Exact = buffer.create(At)
+	buffer.copy(Exact, 0, Block, 0, At)
+	return Exact, Out
+end
+
+local function FailsCleanly(Block: buffer, Size: number): boolean
+	local Ok, Problem = pcall(LZ4.DecompressBlock, Block, Size)
+	return not Ok and string.find(tostring(Problem), "LZ4.DecompressBlock failed", 1, true) ~= nil
 end
 
 Testing.Describe("LZ4", function()
@@ -60,6 +207,32 @@ Testing.Describe("LZ4", function()
 			Testing.Expect(buffer.len(Compressed)).ToBeLessThan(math.floor(string.len(Pattern) / 20))
 			Testing.Expect(buffer.tostring(LZ4.Decompress(Compressed))).ToBe(Pattern)
 		end
+	end)
+
+	Testing.Test("Short, medium and overlapping matches decode exactly", function()
+		local Text = MixedText(100000)
+		local Block = LZ4.CompressBlock(Text)
+		Testing.Expect(buffer.len(Block)).ToBeLessThan(80000)
+		Testing.Expect(BuffersEqual(LZ4.DecompressBlock(Block, 100000), Text)).ToBe(true)
+
+		for _ = 1, 200 do
+			local Random, Size = RandomBlock(40)
+			Testing.Expect(BuffersEqual(LZ4.DecompressBlock(Random, Size), SlowDecode(Random, Size))).ToBe(true)
+		end
+	end)
+
+	Testing.Test("Too little room or a cut block fails cleanly, never out of bounds", function()
+		local Text = MixedText(6000)
+		local Block = LZ4.CompressBlock(Text)
+		for Short = 1, 64 do
+			Testing.Expect(FailsCleanly(Block, 6000 - Short)).ToBe(true)
+		end
+		for Cut = 1, buffer.len(Block) - 1 do
+			local Part = buffer.create(Cut)
+			buffer.copy(Part, 0, Block, 0, Cut)
+			Testing.Expect(FailsCleanly(Part, 6000)).ToBe(true)
+		end
+		Testing.Expect(FailsCleanly(buffer.fromstring("\x10A\x01"), 1)).ToBe(true)
 	end)
 
 	Testing.Test("Long literal runs (>255 and >1000 bytes) and incompressible random data", function()
