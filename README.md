@@ -45,7 +45,7 @@ Algorithms.ClearCaches()
 
 - **Checksums:** `Adler32`, `CRC32`
 - **Compression:** `LZ4` *(framed & raw block compression)*
-- **DataStructures:** `RingBuffer`, `SinglyLinkedList`, `DoublyLinkedList`, `BinaryHeap`, `BitSet`, `LRUCache`, `DisjointSet`, `SlotMap`, `Trie`, `BloomFilter`
+- **DataStructures:** `RingBuffer`, `SinglyLinkedList`, `DoublyLinkedList`, `BinaryHeap`, `BitSet`, `LRUCache`, `DisjointSet`, `SlotMap`, `Trie`, `BloomFilter`, `UltraLogLog` *(Ertl VLDB 2024 approximate distinct counter)*
 - **Encoding:** `Base64`, `Hexadecimal`, `JSON` *(RFC 8259)*, `MessagePack` *(schema-less, native `buffer` & `vector`)*
 - **Pathfinding:** `AStar` *(3D vector + flat-buffer 2D grid)*, `Dijkstra`, `BFS`, `FlowField`, `JumpPointSearch`, `TopologicalSort`
 - **Search:** `BinarySearch`, `FuzzySearch` *(Myers/Hyyro bit-parallel Levenshtein & Damerau-Levenshtein, Jaro-Winkler, Rank)*, `StringSearch` *(Sunday QuickSearch, BMH, KMP, FindAll)*
@@ -111,6 +111,19 @@ Measured with `luau.exe --codegen -O2` (Luau 0.748, x64, pure Luau). All modules
 | 500-entity snapshot (`vector`+`buffer`) | 37 KB *(14.7 KB w/ LZ4)* | 211 MB/s | 171 MB/s | Native `vector`/`buffer` |
 
 ### DataStructures, Spatial, Pathfinding & Sorting
+
+#### UltraLogLog vs HyperLogLog++ (`p = 14`, 16 KB registers)
+| Metric | `kohltastrophe/hyperloglog` (HLL++) | **rbx-algorithms `UltraLogLog`** | Difference |
+|--------|-------------------------------------|----------------------------------|------------|
+| Module load time & static memory | 11.40 ms / 452 KB | **6.01 ms / 82 KB** | **1.90x faster / 5.5x less RAM** |
+| Native codegen (`x64_ms` / `a64`) | 308 KB (2 spills) | **41 KB / 28 KB (0 spills)** | **7.5x smaller NCG** |
+| RMS error (`p=14`, N=10k / N=100k) | 0.629% / 0.718% | **0.401% / 0.468%** | **35–36% lower error** (same RAM) |
+| `Add` 100k numbers (dense) | 3.52 ms | **3.37 ms** | **1.04x faster** |
+| `Add` 100k short strings (dense) | 4.74 ms | **4.66 ms** | **1.02x faster** |
+| `Add` 100k long strings (42 B, dense) | 12.69 ms | **11.91 ms** | **1.07x faster** |
+| `Add` 1k numbers (sparse) | 91.3 µs | **82.9 µs** | **1.10x faster** |
+| `Clone + Merge` (16 KB dense) | 27.67 µs | **20.89 µs** | **1.32x faster** *(full 2-bit history SWAR + cross-precision)* |
+| `Estimate` (cached / incremental / cold) | 0.159 µs / **0.160 µs** / **6.89 µs** | **0.020 µs** / 0.328 µs / 11.11 µs | **7.98x faster** *(no 128 KB eager LUT)* |
 
 | Benchmark | Result |
 |-----------|--------|

@@ -4,7 +4,7 @@
 --[=[
 	DataStructures: lazy group exposing core data structures (RingBuffer,
 	SinglyLinkedList, DoublyLinkedList, BinaryHeap, BitSet, LRUCache,
-	DisjointSet, SlotMap, Trie, BloomFilter).
+	DisjointSet, SlotMap, Trie, BloomFilter, UltraLogLog).
 
 	Return type: read-only DataStructures group table
 	Example usage:
@@ -43,6 +43,9 @@ local DataStructures = Lazy.Group("DataStructures", {
 	end,
 	BloomFilter = function()
 		return require("@self/BloomFilter")
+	end,
+	UltraLogLog = function()
+		return require("@self/UltraLogLog")
 	end,
 })
 

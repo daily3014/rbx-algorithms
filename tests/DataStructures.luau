@@ -253,6 +253,180 @@ Testing.Describe("DataStructures", function()
 		end)
 	end)
 
+	Testing.Describe("UltraLogLog", function()
+		Testing.Test("Empty state, sparse exactness, duplicate idempotency, and input types", function()
+			local Counter = DataStructures.UltraLogLog.New(14)
+			Testing.Expect(Counter:Precision()).ToBe(14)
+			Testing.Expect(Counter:IsEmpty()).ToBe(true)
+			Testing.Expect(Counter:Estimate()).ToBe(0)
+
+			for Index = 1, 500 do
+				Counter:Add(Index)
+			end
+			Testing.Expect(Counter:IsEmpty()).ToBe(false)
+			local FirstEstimate = Counter:Estimate()
+			Testing.Expect(math.abs(FirstEstimate - 500)).ToBeLessThan(3)
+
+			for Index = 1, 500 do
+				Counter:Add(Index)
+			end
+			Testing.Expect(Counter:Estimate()).ToBe(FirstEstimate)
+
+			local Edge = DataStructures.UltraLogLog.New(12)
+			Edge:Add(0)
+			Edge:Add(-0)
+			Testing.Expect(Edge:Estimate()).ToBe(1)
+			Edge:Add(0 / 0)
+			Edge:Add(0 / 0)
+			Testing.Expect(Edge:Estimate()).ToBe(2)
+			Edge:Add(-42.75)
+			Edge:Add(4294967296)
+			Edge:Add("")
+			Edge:Add("a")
+			Edge:Add("ab")
+			Edge:Add("abc")
+			Edge:Add("abcd")
+			Edge:Add("abcdefgh")
+			Edge:Add("abcdefghij")
+			Edge:Add("a_much_longer_session_identifier_string_beyond_twelve_bytes")
+			Edge:Add(buffer.create(0))
+			Edge:Add(buffer.fromstring("abcd"))
+			Edge:Add(buffer.fromstring("x"))
+			Edge:Add(buffer.fromstring("shortbuf"))
+			Edge:Add(buffer.fromstring("tenbytebuf"))
+			Edge:Add(buffer.fromstring("long_buffer_payload_for_block_mixer_verification"))
+			Edge:AddHash(0x12345678, 0x9ABCDEF0)
+			Testing.Expect(Edge:Estimate()).ToBe(17)
+
+			Testing.Expect(function()
+				DataStructures.UltraLogLog.New(3)
+			end).ToThrow()
+			Testing.Expect(function()
+				DataStructures.UltraLogLog.New(19)
+			end).ToThrow()
+		end)
+
+		Testing.Test("Sparse-to-dense promotion and high-cardinality accuracy", function()
+			local Counter12 = DataStructures.UltraLogLog.New(12)
+			local Counter14 = DataStructures.UltraLogLog.New(14)
+			for Index = 1, 20000 do
+				Counter12:Add(`player_{Index}`)
+				Counter14:Add(Index)
+			end
+			local Err12 = math.abs(Counter12:Estimate() - 20000) / 20000
+			local Err14 = math.abs(Counter14:Estimate() - 20000) / 20000
+			Testing.Expect(Err12).ToBeLessThan(0.04)
+			Testing.Expect(Err14).ToBeLessThan(0.025)
+			Testing.Expect(Counter14:Estimate()).ToBe(Counter14:Estimate())
+		end)
+
+		Testing.Test("Merge exactness across sparse, dense, and cross-precision", function()
+			local Combined = DataStructures.UltraLogLog.New(12)
+			local Left = DataStructures.UltraLogLog.New(12)
+			local Right = DataStructures.UltraLogLog.New(12)
+
+			for Index = 1, 12000 do
+				Left:Add(Index)
+				Combined:Add(Index)
+			end
+			for Index = 6001, 18000 do
+				Right:Add(Index)
+				Combined:Add(Index)
+			end
+
+			local Merged = Left:Clone()
+			Merged:Merge(Right)
+			Testing.Expect(Merged:Estimate()).ToBe(Combined:Estimate())
+
+			local HighA = Left:Clone()
+			local HighB = Right:Clone()
+			local HighCombined = Combined:Clone()
+			HighA:AddHash(0x00000000, 0x00000001)
+			HighCombined:AddHash(0x00000000, 0x00000001)
+			HighB:AddHash(0x00000000, 0x00000002)
+			HighCombined:AddHash(0x00000000, 0x00000002)
+			HighA:Merge(HighB)
+			Testing.Expect(HighA:Estimate()).ToBe(HighCombined:Estimate())
+
+			local Stream = DataStructures.UltraLogLog.New(12)
+			for Index = 1, 6000 do
+				Stream:Add(Index)
+			end
+			local _ = Stream:Estimate()
+			for Index = 6001, 14000 do
+				Stream:Add(Index)
+			end
+			local IncrementalEst = Stream:Estimate()
+			local StreamClone = Stream:Clone()
+			local FreshEst = (DataStructures.UltraLogLog.Deserialize(StreamClone:Serialize()) :: any):Estimate()
+			Testing.Expect(IncrementalEst).ToBe(FreshEst)
+
+			local SparseA = DataStructures.UltraLogLog.New(12)
+			local SparseB = DataStructures.UltraLogLog.New(12)
+			for Index = 1, 100 do
+				SparseA:Add(Index)
+			end
+			for Index = 51, 150 do
+				SparseB:Add(Index)
+			end
+			SparseA:Merge(SparseB)
+			Testing.Expect(SparseA:Estimate()).ToBe(150)
+
+			local High = DataStructures.UltraLogLog.New(14)
+			for Index = 1, 10000 do
+				High:Add(Index)
+			end
+			local Down = High:Downsize(10)
+			Testing.Expect(Down:Precision()).ToBe(10)
+			local DownErr = math.abs(Down:Estimate() - 10000) / 10000
+			Testing.Expect(DownErr).ToBeLessThan(0.06)
+
+			Testing.Expect(function()
+				High:Merge(Down)
+			end).ToThrow()
+		end)
+
+		Testing.Test("Serialize, Deserialize, Clone, Clear, and malformed inputs", function()
+			local Empty = DataStructures.UltraLogLog.New(12)
+			local EmptyCopy = DataStructures.UltraLogLog.Deserialize(Empty:Serialize())
+			Testing.Expect(EmptyCopy ~= nil).ToBe(true)
+			Testing.Expect((EmptyCopy :: any):IsEmpty()).ToBe(true)
+
+			local Sparse = DataStructures.UltraLogLog.New(14)
+			for Index = 1, 400 do
+				Sparse:Add(`s_{Index}`)
+			end
+			local SparseCopy = DataStructures.UltraLogLog.Deserialize(Sparse:Serialize())
+			Testing.Expect(SparseCopy ~= nil).ToBe(true)
+			Testing.Expect((SparseCopy :: any):Estimate()).ToBe(Sparse:Estimate())
+
+			local Dense = DataStructures.UltraLogLog.New(12)
+			for Index = 1, 15000 do
+				Dense:Add(Index)
+			end
+			local DenseBuf = Dense:Serialize()
+			Testing.Expect(buffer.len(DenseBuf)).ToBe(1 + 4096)
+			local DenseCopy = DataStructures.UltraLogLog.Deserialize(DenseBuf)
+			Testing.Expect(DenseCopy ~= nil).ToBe(true)
+			Testing.Expect((DenseCopy :: any):Estimate()).ToBe(Dense:Estimate())
+
+			Dense:Clear()
+			Testing.Expect(Dense:IsEmpty()).ToBe(true)
+			Testing.Expect(Dense:Estimate()).ToBe(0)
+
+			Testing.Expect(DataStructures.UltraLogLog.Deserialize(buffer.create(0))).ToBeNil()
+			Testing.Expect(DataStructures.UltraLogLog.Deserialize(buffer.create(1))).ToBeNil()
+			local BadPrec = buffer.create(17)
+			buffer.writeu8(BadPrec, 0, 3)
+			Testing.Expect(DataStructures.UltraLogLog.Deserialize(BadPrec)).ToBeNil()
+			local BadLen = buffer.create(10)
+			buffer.writeu8(BadLen, 0, 12)
+			Testing.Expect(DataStructures.UltraLogLog.Deserialize(BadLen)).ToBeNil()
+
+			DataStructures.UltraLogLog.ClearCaches()
+		end)
+	end)
+
 	Testing.Describe("Bounds Validations", function()
 		Testing.Test("BitSet and DisjointSet reject out-of-bounds indices", function()
 			local Bits = DataStructures.BitSet.New(10)
