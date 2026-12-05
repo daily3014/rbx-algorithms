@@ -3,14 +3,14 @@
 
 --[=[
 	StringSearch: fast byte-level substring search over buffers or strings
-	using Boyer-Moore-Horspool (sublinear on typical text) and Knuth-Morris-Pratt
-	(guaranteed O(N + M) worst case).
+	using Sunday QuickSearch (first+last byte prefilter), Boyer-Moore-Horspool,
+	and Knuth-Morris-Pratt (guaranteed O(N + M) worst case).
 
 	Offsets are 0-based byte indices. StartOffset defaults to 0.
 
-	Return type: { FindBMH, FindKMP, FindAll, ClearCaches }
+	Return type: { FindSunday, FindBMH, FindKMP, FindAll, ClearCaches }
 	Example usage:
-		local Offset = StringSearch.FindBMH(PayloadBuffer, "MARKER")
+		local Offset = StringSearch.FindSunday(PayloadBuffer, "MARKER")
 --]=]
 
 local Lazy = require("../Lazy")
@@ -32,7 +32,7 @@ local function ToBuffer(Input: buffer | string, IsHaystack: boolean): (buffer, n
 	end
 	local Cached = if IsHaystack then CachedHay else CachedNdl
 	if Cached and buffer.len(Cached) >= Len then
-		buffer.writestring(Cached, 0, Input)
+		buffer.writestring(Cached, 0, Input, Len)
 		return Cached, Len
 	end
 	local Size = 256
@@ -40,7 +40,7 @@ local function ToBuffer(Input: buffer | string, IsHaystack: boolean): (buffer, n
 		Size *= 2
 	end
 	local Built = buffer.create(Size)
-	buffer.writestring(Built, 0, Input)
+	buffer.writestring(Built, 0, Input, Len)
 	if Size <= MAX_CACHED_SCRATCH then
 		if IsHaystack then
 			CachedHay = Built
@@ -216,15 +216,70 @@ local function FindAllCore(
 	return Results
 end
 
+@native
+local function SundayCore(
+	Hay: buffer,
+	HayLen: number,
+	Ndl: buffer,
+	NdlLen: number,
+	StartOffset: number,
+	Skip: buffer
+): number?
+	if NdlLen == 0 then
+		return if StartOffset <= HayLen then StartOffset else nil
+	end
+	local Limit = HayLen - NdlLen
+	if StartOffset > Limit then
+		return nil
+	end
+
+	local DefaultStep = NdlLen + 1
+	for Byte = 0, 255 do
+		buffer.writeu32(Skip, bit32.lshift(Byte, 2), DefaultStep)
+	end
+	for Index = 0, NdlLen - 1 do
+		buffer.writeu32(Skip, bit32.lshift(buffer.readu8(Ndl, Index), 2), NdlLen - Index)
+	end
+
+	local Last = NdlLen - 1
+	local FirstChar = buffer.readu8(Ndl, 0)
+	local LastChar = buffer.readu8(Ndl, Last)
+	local Pos = StartOffset
+	while Pos <= Limit do
+		if buffer.readu8(Hay, Pos) == FirstChar and buffer.readu8(Hay, Pos + Last) == LastChar then
+			local K = 1
+			while K < Last and buffer.readu8(Hay, Pos + K) == buffer.readu8(Ndl, K) do
+				K += 1
+			end
+			if K >= Last then
+				return Pos
+			end
+		end
+		if Pos == Limit then
+			return nil
+		end
+		Pos += buffer.readu32(Skip, bit32.lshift(buffer.readu8(Hay, Pos + NdlLen), 2))
+	end
+
+	return nil
+end
+
+local function FindSunday(Haystack: buffer | string, Needle: buffer | string, StartOffset: number?): number?
+	local Start = if StartOffset ~= nil and StartOffset == StartOffset then math.max(0, math.floor(StartOffset)) else 0
+	local Hay, HayLen = ToBuffer(Haystack, true)
+	local Ndl, NdlLen = ToBuffer(Needle, false)
+	return SundayCore(Hay, HayLen, Ndl, NdlLen, Start, GetSkipTable())
+end
+
 local function FindBMH(Haystack: buffer | string, Needle: buffer | string, StartOffset: number?): number?
-	local Start = if StartOffset ~= nil then math.max(0, math.floor(StartOffset)) else 0
+	local Start = if StartOffset ~= nil and StartOffset == StartOffset then math.max(0, math.floor(StartOffset)) else 0
 	local Hay, HayLen = ToBuffer(Haystack, true)
 	local Ndl, NdlLen = ToBuffer(Needle, false)
 	return BMHCore(Hay, HayLen, Ndl, NdlLen, Start, GetSkipTable())
 end
 
 local function FindKMP(Haystack: buffer | string, Needle: buffer | string, StartOffset: number?): number?
-	local Start = if StartOffset ~= nil then math.max(0, math.floor(StartOffset)) else 0
+	local Start = if StartOffset ~= nil and StartOffset == StartOffset then math.max(0, math.floor(StartOffset)) else 0
 	local Hay, HayLen = ToBuffer(Haystack, true)
 	local Ndl, NdlLen = ToBuffer(Needle, false)
 	if NdlLen == 0 then
@@ -252,6 +307,7 @@ end
 Lazy.RegisterCacheCleaner(ClearCaches)
 
 return table.freeze({
+	FindSunday = FindSunday,
 	FindBMH = FindBMH,
 	FindKMP = FindKMP,
 	FindAll = FindAll,

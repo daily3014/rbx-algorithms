@@ -69,7 +69,6 @@ local function ComputeField(
 	buffer.writef32(Integration, bit32.lshift(GoalId, 2), 0)
 	Open:Push(GoalId, 0)
 
-	local InvWidth = 1 / Width
 	local CardDx = CARD_DX
 	local CardDy = CARD_DY
 
@@ -81,7 +80,7 @@ local function ComputeField(
 			continue
 		end
 
-		local Cy = math.floor(Id * InvWidth)
+		local Cy = Id // Width
 		local Cx = Id - Cy * Width
 
 		for Dir = 0, 3 do
@@ -143,7 +142,13 @@ local function ComputeField(
 end
 
 local function Build(Width: number, Height: number, CostGrid: buffer, GoalX: number, GoalY: number): FlowField
+	if Width < 1 or Height < 1 or Width ~= Width or Height ~= Height then
+		error(`FlowField.Build expected positive Width and Height, got {Width}x{Height}`, 2)
+	end
 	local Total = Width * Height
+	if buffer.len(CostGrid) < Total then
+		error(`FlowField.Build CostGrid buffer too small for {Width}x{Height} grid`, 2)
+	end
 	local Integration = buffer.create(bit32.lshift(Total, 2))
 	local DirX = buffer.create(Total)
 	local DirY = buffer.create(Total)

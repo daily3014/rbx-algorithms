@@ -295,7 +295,7 @@ end
 @native
 local function QuerySphere<T>(self: OctreeData<T>, Center: vector, Radius: number, Out: { T }?): { T }
 	local Results = if Out ~= nil then Out else {}
-	if Radius < 0 then
+	if Radius ~= Radius or Radius < 0 then
 		return Results
 	end
 	QuerySphereNode(self.Root, Center, Radius * Radius, Results, #Results)

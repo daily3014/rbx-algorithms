@@ -6,9 +6,14 @@ Testing.Describe("Checksums", function()
 	require("../tests/Adler32")
 end)
 
+Testing.Describe("Compression", function()
+	require("../tests/Compression")
+end)
+
 Testing.Describe("Encoding", function()
 	require("../tests/Base64")
 	require("../tests/JSON")
+	require("../tests/MessagePack")
 end)
 
 Testing.Describe("DataStructures", function()

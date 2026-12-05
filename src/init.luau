@@ -99,6 +99,9 @@ local Library = Lazy.Extend("Algorithms", {
 	Checksums = function()
 		return require("@self/Checksums")
 	end,
+	Compression = function()
+		return require("@self/Compression")
+	end,
 	DataStructures = function()
 		return require("@self/DataStructures")
 	end,

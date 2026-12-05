@@ -176,6 +176,12 @@ local function GridSearch(
 	GoalY: number,
 	AllowDiagonals: boolean?
 ): { number }?
+	if Width < 1 or Height < 1 or Width ~= Width or Height ~= Height then
+		error(`AStar.GridSearch expected positive Width and Height, got {Width}x{Height}`, 2)
+	end
+	if buffer.len(Walkable) < Width * Height then
+		error(`AStar.GridSearch Walkable buffer too small for {Width}x{Height} grid`, 2)
+	end
 	if
 		StartX < 0
 		or StartX >= Width
@@ -218,7 +224,6 @@ local function GridSearch(
 
 	local DxTbl = GRID_DX
 	local DyTbl = GRID_DY
-	local InvWidth = 1 / Width
 
 	while not Open:IsEmpty() do
 		local CurrentId = Open:Pop() :: number
@@ -227,7 +232,7 @@ local function GridSearch(
 			local Step = GoalId
 			local Len = 0
 			while Step ~= -1 do
-				local Y = math.floor(Step * InvWidth)
+				local Y = Step // Width
 				local X = Step - Y * Width
 				Len += 2
 				Reversed[Len - 1] = X
@@ -249,7 +254,7 @@ local function GridSearch(
 		end
 		buffer.writeu8(Closed, CurrentId, 1)
 
-		local Cy = math.floor(CurrentId * InvWidth)
+		local Cy = CurrentId // Width
 		local Cx = CurrentId - Cy * Width
 		local CurrentG = buffer.readf32(GScore, bit32.lshift(CurrentId, 2))
 
@@ -267,7 +272,6 @@ local function GridSearch(
 				continue
 			end
 
-			-- Prevent corner cutting on diagonal steps
 			if Dir >= 4 then
 				if buffer.readu8(Walkable, Cy * Width + Nx) == 0 or buffer.readu8(Walkable, Ny * Width + Cx) == 0 then
 					continue

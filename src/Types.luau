@@ -8,6 +8,7 @@
 
 local Root = require("./")
 local Checksums = require("./Checksums")
+local Compression = require("./Compression")
 local DataStructures = require("./DataStructures")
 local Encoding = require("./Encoding")
 local Pathfinding = require("./Pathfinding")
@@ -16,6 +17,7 @@ local Sorting = require("./Sorting")
 local Spatial = require("./Spatial")
 
 export type Checksums = Checksums.Checksums
+export type Compression = Compression.Compression
 export type DataStructures = DataStructures.DataStructures
 export type Encoding = Encoding.Encoding
 export type Pathfinding = Pathfinding.Pathfinding

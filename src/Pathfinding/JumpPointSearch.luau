@@ -47,7 +47,6 @@ local function Jump(
 		if not IsWalkable(Walkable, Width, Height, Nx, Ny) then
 			return -1
 		end
-		-- Disallow corner cutting on diagonal moves
 		if Dx ~= 0 and Dy ~= 0 then
 			if not IsWalkable(Walkable, Width, Height, X + Dx, Y) or not IsWalkable(Walkable, Width, Height, X, Y + Dy) then
 				return -1
@@ -95,6 +94,12 @@ local function Search(
 	GoalX: number,
 	GoalY: number
 ): { number }?
+	if Width < 1 or Height < 1 or Width ~= Width or Height ~= Height then
+		error(`JumpPointSearch.Search expected positive Width and Height, got {Width}x{Height}`, 2)
+	end
+	if buffer.len(Walkable) < Width * Height then
+		error(`JumpPointSearch.Search Walkable buffer too small for {Width}x{Height} grid`, 2)
+	end
 	if not IsWalkable(Walkable, Width, Height, StartX, StartY) or not IsWalkable(Walkable, Width, Height, GoalX, GoalY) then
 		return nil
 	end
@@ -122,7 +127,6 @@ local function Search(
 	local Ady0 = math.abs(GoalY - StartY)
 	Open:Push(StartId, math.max(Adx0, Ady0) + DIAG_DIFF * math.min(Adx0, Ady0))
 
-	local InvWidth = 1 / Width
 	local CandDx = table.create(8) :: { number }
 	local CandDy = table.create(8) :: { number }
 
@@ -133,7 +137,7 @@ local function Search(
 			local Step = GoalId
 			local Len = 0
 			while Step ~= -1 do
-				local Y = math.floor(Step * InvWidth)
+				local Y = Step // Width
 				local X = Step - Y * Width
 				Len += 2
 				Reversed[Len - 1] = X
@@ -155,7 +159,7 @@ local function Search(
 		end
 		buffer.writeu8(Closed, CurrentId, 1)
 
-		local Cy = math.floor(CurrentId * InvWidth)
+		local Cy = CurrentId // Width
 		local Cx = CurrentId - Cy * Width
 		local ParentId = buffer.readi32(CameFrom, bit32.lshift(CurrentId, 2))
 		local CandCount = 0
@@ -171,7 +175,7 @@ local function Search(
 			CandDx[7], CandDy[7] = 1, -1
 			CandDx[8], CandDy[8] = -1, -1
 		else
-			local Py = math.floor(ParentId * InvWidth)
+			local Py = ParentId // Width
 			local Px = ParentId - Py * Width
 			local Dx = math.sign(Cx - Px)
 			local Dy = math.sign(Cy - Py)
@@ -242,7 +246,7 @@ local function Search(
 			if JumpId == -1 or buffer.readu8(Closed, JumpId) ~= 0 then
 				continue
 			end
-			local Jy = math.floor(JumpId * InvWidth)
+			local Jy = JumpId // Width
 			local Jx = JumpId - Jy * Width
 			local StepDx = math.abs(Jx - Cx)
 			local StepDy = math.abs(Jy - Cy)

@@ -32,7 +32,6 @@ local INV_10000 = 1 / 10000
 
 local Null: any = Utils.Symbol("JSON.Null")
 
--- 256-byte table: 1 for control chars (0x00..0x1F), '"' (0x22), and '\' (0x5C); 0 otherwise
 local IS_STRING_END = buffer.fromstring(
 	"\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01"
 	.. "\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01"
@@ -43,7 +42,6 @@ local IS_STRING_END = buffer.fromstring(
 	.. string.rep("\x00", 160)
 )
 
--- 256-byte table: 1 for JSON whitespace (0x09, 0x0A, 0x0D, 0x20); 0 otherwise
 local IS_WHITESPACE = buffer.fromstring(
 	"\x00\x00\x00\x00\x00\x00\x00\x00\x00\x01\x01\x00\x00\x01\x00\x00"
 	.. "\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"
@@ -51,7 +49,6 @@ local IS_WHITESPACE = buffer.fromstring(
 	.. string.rep("\x00", 223)
 )
 
--- 256-byte table: hex nibble value (0..15) or 255 for invalid
 local HEX_DIGIT = buffer.fromstring(
 	string.rep("\xFF", 48)
 	.. "\x00\x01\x02\x03\x04\x05\x06\x07\x08\x09"
@@ -62,7 +59,6 @@ local HEX_DIGIT = buffer.fromstring(
 	.. string.rep("\xFF", 153)
 )
 
--- 200-byte table: two-digit ASCII pairs "00".."99" for fast integer formatting
 local DIGIT_PAIRS = buffer.fromstring(
 	"00010203040506070809"
 	.. "10111213141516171819"
@@ -76,7 +72,6 @@ local DIGIT_PAIRS = buffer.fromstring(
 	.. "90919293949596979899"
 )
 
--- Exact IEEE-754 powers of 10 from 10^0 to 10^22
 local POW10: { [number]: number } = {
 	[0] = 1,
 	1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10,
@@ -142,10 +137,6 @@ local function GrowBuffer(Out: buffer, Pos: number, Needed: number): (buffer, nu
 	end
 	return Grown, NewCap
 end
-
--- ============================================================================
--- Decoding
--- ============================================================================
 
 local ParseArray: (Src: buffer, Pos: number, Limit: number, Depth: number) -> ({ any }, number)
 
@@ -465,7 +456,6 @@ local function ParseNumber(Src: buffer, Pos: number, Limit: number): (number, nu
 		end
 	end
 
-	-- Exact Clinger fast path: |mantissa| < 10^15 < 2^53 and |exp| <= 22 gives exact IEEE-754 rounding
 	if SigDigits <= 15 then
 		local NetExp = ExpSign * ExpValue - FracDigits
 		if NetExp == 0 then
@@ -698,10 +688,6 @@ local function ParseValue(Src: buffer, Pos: number, Limit: number, Depth: number
 	error(ParseError(Cursor, "unexpected character"), 0)
 end
 
--- ============================================================================
--- Encoding
--- ============================================================================
-
 local EncodeObject: (Value: { [any]: any }, Out: buffer, Pos: number, Cap: number, Depth: number) -> (buffer, number, number)
 
 @native
@@ -872,7 +858,6 @@ local function EncodeNumber(Value: number, Out: buffer, Pos: number, Cap: number
 		WriteBuf, WriteCap = GrowBuffer(WriteBuf, Pos, 24)
 	end
 
-	-- Fast path for integers in [-99999999, 99999999]: zero string allocations and no divisions
 	if math.floor(Value) == Value and Value >= -99999999 and Value <= 99999999 then
 		local N = Value
 		local Cursor = Pos
@@ -1163,10 +1148,6 @@ local function EncodeValue(Value: any, Out: buffer, Pos: number, Cap: number, De
 
 	error(EncodeError(`cannot encode value of type {Kind}`), 0)
 end
-
--- ============================================================================
--- Public API
--- ============================================================================
 
 @native
 local function Decode(Input: string | buffer): any

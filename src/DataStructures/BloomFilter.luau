@@ -25,7 +25,6 @@ type BloomFilterData = {
 	Bits: buffer,
 	BitCount: number,
 	HashCount: number,
-	InvBitCount: number,
 }
 
 type BloomFilterImpl = {
@@ -80,10 +79,10 @@ local function HashPair(Data: buffer, Length: number): (number, number)
 end
 
 @native
-local function SetBits(Bits: buffer, BitCount: number, InvBitCount: number, HashCount: number, H1: number, H2: number): ()
+local function SetBits(Bits: buffer, BitCount: number, HashCount: number, H1: number, H2: number): ()
 	local Acc = H1
 	for _ = 1, HashCount do
-		local Index = Acc - math.floor(Acc * InvBitCount) * BitCount
+		local Index = Acc % BitCount
 		local ByteOff = bit32.lshift(bit32.rshift(Index, 5), 2)
 		buffer.writeu32(Bits, ByteOff, bit32.bor(buffer.readu32(Bits, ByteOff), bit32.lshift(1, bit32.band(Index, 31))))
 		Acc = bit32.bor(Acc + H2, 0)
@@ -91,10 +90,10 @@ local function SetBits(Bits: buffer, BitCount: number, InvBitCount: number, Hash
 end
 
 @native
-local function TestBits(Bits: buffer, BitCount: number, InvBitCount: number, HashCount: number, H1: number, H2: number): boolean
+local function TestBits(Bits: buffer, BitCount: number, HashCount: number, H1: number, H2: number): boolean
 	local Acc = H1
 	for _ = 1, HashCount do
-		local Index = Acc - math.floor(Acc * InvBitCount) * BitCount
+		local Index = Acc % BitCount
 		local ByteOff = bit32.lshift(bit32.rshift(Index, 5), 2)
 		if not bit32.btest(buffer.readu32(Bits, ByteOff), bit32.lshift(1, bit32.band(Index, 31))) then
 			return false
@@ -124,7 +123,6 @@ function BloomFilter.New(ExpectedItems: number, FalsePositiveRate: number?): Blo
 		Bits = buffer.create(bit32.lshift(WordCount, 2)),
 		BitCount = BitCount,
 		HashCount = HashCount,
-		InvBitCount = 1 / BitCount,
 	}
 	return setmetatable(Data, BloomFilter) :: BloomFilter
 end
@@ -144,7 +142,7 @@ local function Add(self: BloomFilterData, Key: string | buffer): ()
 	else
 		H1, H2 = HashPair(Key, buffer.len(Key))
 	end
-	SetBits(self.Bits, self.BitCount, self.InvBitCount, self.HashCount, H1, H2)
+	SetBits(self.Bits, self.BitCount, self.HashCount, H1, H2)
 end
 
 @native
@@ -162,7 +160,7 @@ local function MightContain(self: BloomFilterData, Key: string | buffer): boolea
 	else
 		H1, H2 = HashPair(Key, buffer.len(Key))
 	end
-	return TestBits(self.Bits, self.BitCount, self.InvBitCount, self.HashCount, H1, H2)
+	return TestBits(self.Bits, self.BitCount, self.HashCount, H1, H2)
 end
 
 function BloomFilter.Clear(self: BloomFilter): ()

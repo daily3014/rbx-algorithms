@@ -67,6 +67,9 @@ end
 
 @native
 local function Set(self: BitSetData, Index: number): ()
+	if Index < 0 or Index >= self.BitCount or Index ~= Index then
+		error(`BitSet.Set index {Index} out of bounds [0, {self.BitCount - 1}]`, 2)
+	end
 	local ByteOff = bit32.lshift(bit32.rshift(Index, 5), 2)
 	local Data = self.Data
 	buffer.writeu32(Data, ByteOff, bit32.bor(buffer.readu32(Data, ByteOff), bit32.lshift(1, bit32.band(Index, 31))))
@@ -74,6 +77,9 @@ end
 
 @native
 local function Clear(self: BitSetData, Index: number): ()
+	if Index < 0 or Index >= self.BitCount or Index ~= Index then
+		error(`BitSet.Clear index {Index} out of bounds [0, {self.BitCount - 1}]`, 2)
+	end
 	local ByteOff = bit32.lshift(bit32.rshift(Index, 5), 2)
 	local Data = self.Data
 	buffer.writeu32(Data, ByteOff, bit32.band(buffer.readu32(Data, ByteOff), bit32.bnot(bit32.lshift(1, bit32.band(Index, 31)))))
@@ -81,6 +87,9 @@ end
 
 @native
 local function Toggle(self: BitSetData, Index: number): ()
+	if Index < 0 or Index >= self.BitCount or Index ~= Index then
+		error(`BitSet.Toggle index {Index} out of bounds [0, {self.BitCount - 1}]`, 2)
+	end
 	local ByteOff = bit32.lshift(bit32.rshift(Index, 5), 2)
 	local Data = self.Data
 	buffer.writeu32(Data, ByteOff, bit32.bxor(buffer.readu32(Data, ByteOff), bit32.lshift(1, bit32.band(Index, 31))))
@@ -88,6 +97,9 @@ end
 
 @native
 local function Test(self: BitSetData, Index: number): boolean
+	if Index < 0 or Index >= self.BitCount or Index ~= Index then
+		return false
+	end
 	local ByteOff = bit32.lshift(bit32.rshift(Index, 5), 2)
 	return bit32.btest(buffer.readu32(self.Data, ByteOff), bit32.lshift(1, bit32.band(Index, 31)))
 end

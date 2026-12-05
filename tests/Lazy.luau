@@ -8,10 +8,12 @@ Testing.Describe("Lazy & Entry", function()
 		Testing.Expect(Algorithms.Checksums.Adler32("Wikipedia")).ToBe(0x11e60398)
 		Testing.Expect(Algorithms.Encoding.JSON.Encode({ A = 1 })).ToBe('{"A":1}')
 		Testing.Expect(Algorithms.Encoding.Hexadecimal.ToHex(buffer.fromstring("Hello"))).ToBe("48656c6c6f")
+		Testing.Expect(buffer.tostring(Algorithms.Compression.LZ4.Decompress(Algorithms.Compression.LZ4.Compress("Hello World!")))).ToBe("Hello World!")
+		Testing.Expect(Algorithms.Encoding.MessagePack.Decode(Algorithms.Encoding.MessagePack.Encode({ A = 1 })).A).ToBe(1)
 	end)
 
 	Testing.Test("Preload loads wildcards and specific modules", function()
-		Algorithms.Preload({ "Checksums/*", "DataStructures/*", "Encoding/JSON", "Encoding/Base64", "Pathfinding/*", "Search/*", "Sorting/*", "Spatial/*" })
+		Algorithms.Preload({ "Checksums/*", "Compression/*", "DataStructures/*", "Encoding/*", "Pathfinding/*", "Search/*", "Sorting/*", "Spatial/*" })
 		Testing.Expect(Algorithms.Checksums.CRC32("")).ToBe(0)
 	end)
 

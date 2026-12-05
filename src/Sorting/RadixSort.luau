@@ -78,7 +78,6 @@ end
 local function RadixCoreU32(Values: buffer, Scratch: buffer, Hist: buffer, Count: number): ()
 	local ByteLen = bit32.lshift(Count, 2)
 
-	-- Single pass builds all 4 histograms simultaneously
 	for Offset = 0, ByteLen - 4, 4 do
 		local V = buffer.readu32(Values, Offset)
 		local I0 = bit32.band(bit32.lshift(V, 2), 0x3FC)
@@ -179,7 +178,6 @@ local function RadixIndicesCore(
 ): ()
 	local ByteLen = bit32.lshift(Count, 2)
 
-	-- Encode f32 keys into KeyScratch and build histograms in one pass
 	for Offset = 0, ByteLen - 4, 4 do
 		local Bits = buffer.readu32(Keys, Offset)
 		local V = bit32.bxor(Bits, bit32.bor(bit32.arshift(Bits, 31), 0x80000000))
@@ -250,8 +248,26 @@ local function RadixIndicesCore(
 	end
 end
 
+local function ValidateCount(Values: buffer, Count: number?, Name: string): number
+	if typeof(Values) ~= "buffer" then
+		error(`RadixSort.{Name} expected a buffer, got {typeof(Values)}`, 3)
+	end
+	local MaxCount = bit32.rshift(buffer.len(Values), 2)
+	if Count == nil then
+		return MaxCount
+	end
+	if type(Count) ~= "number" or Count ~= Count or Count < 0 or Count == math.huge then
+		error(`RadixSort.{Name} expected a non-negative Count, got {Count}`, 3)
+	end
+	local N = math.floor(Count)
+	if N > MaxCount then
+		error(`RadixSort.{Name} Count ({N}) exceeds buffer capacity ({MaxCount} elements)`, 3)
+	end
+	return N
+end
+
 local function SortU32(Values: buffer, Count: number?): ()
-	local N = if Count ~= nil then Count else bit32.rshift(buffer.len(Values), 2)
+	local N = ValidateCount(Values, Count, "SortU32")
 	if N <= 1 then
 		return
 	end
@@ -259,7 +275,7 @@ local function SortU32(Values: buffer, Count: number?): ()
 end
 
 local function SortI32(Values: buffer, Count: number?): ()
-	local N = if Count ~= nil then Count else bit32.rshift(buffer.len(Values), 2)
+	local N = ValidateCount(Values, Count, "SortI32")
 	if N <= 1 then
 		return
 	end
@@ -270,7 +286,7 @@ local function SortI32(Values: buffer, Count: number?): ()
 end
 
 local function SortF32(Values: buffer, Count: number?): ()
-	local N = if Count ~= nil then Count else bit32.rshift(buffer.len(Values), 2)
+	local N = ValidateCount(Values, Count, "SortF32")
 	if N <= 1 then
 		return
 	end
@@ -281,11 +297,18 @@ local function SortF32(Values: buffer, Count: number?): ()
 end
 
 local function SortIndicesF32(Keys: buffer, Indices: buffer, Count: number): ()
-	if Count <= 1 then
+	local N = ValidateCount(Keys, Count, "SortIndicesF32")
+	if typeof(Indices) ~= "buffer" then
+		error(`RadixSort.SortIndicesF32 expected Indices buffer, got {typeof(Indices)}`, 2)
+	end
+	if N > bit32.rshift(buffer.len(Indices), 2) then
+		error(`RadixSort.SortIndicesF32 Count ({N}) exceeds Indices buffer capacity`, 2)
+	end
+	if N <= 1 then
 		return
 	end
-	local ByteLen = bit32.lshift(Count, 2)
-	RadixIndicesCore(Keys, Indices, GetKeyScratch(ByteLen), GetScratch(ByteLen), GetHist(), Count)
+	local ByteLen = bit32.lshift(N, 2)
+	RadixIndicesCore(Keys, Indices, GetKeyScratch(ByteLen), GetScratch(ByteLen), GetHist(), N)
 end
 
 local function ClearCaches(): ()

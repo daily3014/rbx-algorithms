@@ -16,6 +16,24 @@
 export type Comparator<T> = (Item: T, Target: T) -> number
 
 @native
+local function FindNumber(Sorted: { number }, Target: number): number?
+	local Lo = 1
+	local Hi = #Sorted
+	while Lo <= Hi do
+		local Mid = bit32.rshift(Lo + Hi, 1)
+		local Value = Sorted[Mid]
+		if Value == Target then
+			return Mid
+		elseif Value < Target then
+			Lo = Mid + 1
+		else
+			Hi = Mid - 1
+		end
+	end
+	return nil
+end
+
+@native
 local function FindDefault<T>(Sorted: { T }, Target: T): number?
 	local Lo = 1
 	local Hi = #Sorted
@@ -35,6 +53,9 @@ end
 
 local function Find<T>(Sorted: { T }, Target: T, Compare: Comparator<T>?): number?
 	if Compare == nil then
+		if type(Target) == "number" then
+			return FindNumber(Sorted :: any, Target :: any)
+		end
 		return FindDefault(Sorted, Target)
 	end
 	local Lo = 1
@@ -54,6 +75,21 @@ local function Find<T>(Sorted: { T }, Target: T, Compare: Comparator<T>?): numbe
 end
 
 @native
+local function LowerBoundNumber(Sorted: { number }, Target: number): number
+	local Lo = 1
+	local Hi = #Sorted + 1
+	while Lo < Hi do
+		local Mid = bit32.rshift(Lo + Hi, 1)
+		if Sorted[Mid] < Target then
+			Lo = Mid + 1
+		else
+			Hi = Mid
+		end
+	end
+	return Lo
+end
+
+@native
 local function LowerBoundDefault<T>(Sorted: { T }, Target: T): number
 	local Lo = 1
 	local Hi = #Sorted + 1
@@ -70,6 +106,9 @@ end
 
 local function LowerBound<T>(Sorted: { T }, Target: T, Compare: Comparator<T>?): number
 	if Compare == nil then
+		if type(Target) == "number" then
+			return LowerBoundNumber(Sorted :: any, Target :: any)
+		end
 		return LowerBoundDefault(Sorted, Target)
 	end
 	local Lo = 1
@@ -77,6 +116,21 @@ local function LowerBound<T>(Sorted: { T }, Target: T, Compare: Comparator<T>?):
 	while Lo < Hi do
 		local Mid = bit32.rshift(Lo + Hi, 1)
 		if Compare(Sorted[Mid], Target) < 0 then
+			Lo = Mid + 1
+		else
+			Hi = Mid
+		end
+	end
+	return Lo
+end
+
+@native
+local function UpperBoundNumber(Sorted: { number }, Target: number): number
+	local Lo = 1
+	local Hi = #Sorted + 1
+	while Lo < Hi do
+		local Mid = bit32.rshift(Lo + Hi, 1)
+		if Sorted[Mid] <= Target then
 			Lo = Mid + 1
 		else
 			Hi = Mid
@@ -102,6 +156,9 @@ end
 
 local function UpperBound<T>(Sorted: { T }, Target: T, Compare: Comparator<T>?): number
 	if Compare == nil then
+		if type(Target) == "number" then
+			return UpperBoundNumber(Sorted :: any, Target :: any)
+		end
 		return UpperBoundDefault(Sorted, Target)
 	end
 	local Lo = 1

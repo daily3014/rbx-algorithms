@@ -81,11 +81,17 @@ end
 
 @native
 local function Find(self: DisjointSetData, Element: number): number
+	if Element < 1 or Element > self.Count or Element ~= Element then
+		error(`DisjointSet.Find element {Element} out of bounds [1, {self.Count}]`, 2)
+	end
 	return FindRoot(self.Parent, Element)
 end
 
 @native
 local function Union(self: DisjointSetData, First: number, Second: number): boolean
+	if First < 1 or First > self.Count or First ~= First or Second < 1 or Second > self.Count or Second ~= Second then
+		error(`DisjointSet.Union elements ({First}, {Second}) out of bounds [1, {self.Count}]`, 2)
+	end
 	local Parent = self.Parent
 	local RootA = FindRoot(Parent, First)
 	local RootB = FindRoot(Parent, Second)
@@ -112,6 +118,9 @@ end
 
 @native
 local function Connected(self: DisjointSetData, First: number, Second: number): boolean
+	if First < 1 or First > self.Count or First ~= First or Second < 1 or Second > self.Count or Second ~= Second then
+		error(`DisjointSet.Connected elements ({First}, {Second}) out of bounds [1, {self.Count}]`, 2)
+	end
 	local Parent = self.Parent
 	return FindRoot(Parent, First) == FindRoot(Parent, Second)
 end

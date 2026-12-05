@@ -6,6 +6,10 @@
 	(Levenshtein, DamerauLevenshtein, JaroWinkler, Rank) backed by reusable
 	scratch buffers.
 
+	Levenshtein (Myers 1999) and DamerauLevenshtein (Hyyro 2003) use 32-bit
+	bit-parallel kernels whenever min(#A, #B) <= 32, falling back to two-row
+	and three-row dynamic programming for longer strings.
+
 	Return type: { Levenshtein, DamerauLevenshtein, JaroWinkler, Rank, ClearCaches }
 	Example usage:
 		local Dist = FuzzySearch.Levenshtein("kitten", "sitting")
@@ -29,6 +33,17 @@ local StrBufA: buffer? = nil
 local StrBufB: buffer? = nil
 local FlagBufA: buffer? = nil
 local FlagBufB: buffer? = nil
+local PeqBuf: buffer? = nil
+
+local function GetPeqBuffer(): buffer
+	local Peq = PeqBuf
+	if Peq then
+		return Peq
+	end
+	local Built = buffer.create(1024)
+	PeqBuf = Built
+	return Built
+end
 
 local function EnsureBuffer(Current: buffer?, Needed: number): (buffer, boolean)
 	if Current and buffer.len(Current) >= Needed then
@@ -53,10 +68,10 @@ local function LoadStrings(A: string, B: string): (buffer, number, buffer, numbe
 		StrBufB = BufB
 	end
 	if LenA > 0 then
-		buffer.writestring(BufA, 0, A)
+		buffer.writestring(BufA, 0, A, LenA)
 	end
 	if LenB > 0 then
-		buffer.writestring(BufB, 0, B)
+		buffer.writestring(BufB, 0, B, LenB)
 	end
 	return BufA, LenA, BufB, LenB
 end
@@ -89,6 +104,87 @@ local function LevenshteinCore(BufA: buffer, LenA: number, BufB: buffer, LenB: n
 	return buffer.readu32(Prev, bit32.lshift(LenB, 2))
 end
 
+@native
+local function MyersLevenshteinCore(BufA: buffer, LenA: number, BufB: buffer, LenB: number, EqTbl: buffer): number
+	for Index = 0, LenB - 1 do
+		local Off = bit32.lshift(buffer.readu8(BufB, Index), 2)
+		buffer.writeu32(EqTbl, Off, bit32.bor(buffer.readu32(EqTbl, Off), bit32.lshift(1, Index)))
+	end
+
+	local VP = 0xFFFFFFFF
+	local VN = 0
+	local Score = LenB
+	local Mask = bit32.lshift(1, LenB - 1)
+
+	for Index = 0, LenA - 1 do
+		local Eq = buffer.readu32(EqTbl, bit32.lshift(buffer.readu8(BufA, Index), 2))
+		local Xv = bit32.bor(Eq, VN)
+		local Xh = bit32.bor(bit32.bxor(bit32.bor(bit32.band(Eq, VP) + VP, 0), VP), Eq)
+		local Ph = bit32.bor(VN, bit32.bnot(bit32.bor(Xh, VP)))
+		local Nh = bit32.band(VP, Xh)
+
+		if bit32.btest(Ph, Mask) then
+			Score += 1
+		elseif bit32.btest(Nh, Mask) then
+			Score -= 1
+		end
+
+		Ph = bit32.bor(bit32.lshift(Ph, 1), 1)
+		Nh = bit32.lshift(Nh, 1)
+		VP = bit32.bor(Nh, bit32.bnot(bit32.bor(Xv, Ph)))
+		VN = bit32.band(Ph, Xv)
+	end
+
+	for Index = 0, LenB - 1 do
+		buffer.writeu32(EqTbl, bit32.lshift(buffer.readu8(BufB, Index), 2), 0)
+	end
+
+	return Score
+end
+
+@native
+local function HyyroDamerauCore(BufA: buffer, LenA: number, BufB: buffer, LenB: number, EqTbl: buffer): number
+	for Index = 0, LenB - 1 do
+		local Off = bit32.lshift(buffer.readu8(BufB, Index), 2)
+		buffer.writeu32(EqTbl, Off, bit32.bor(buffer.readu32(EqTbl, Off), bit32.lshift(1, Index)))
+	end
+
+	local VP = 0xFFFFFFFF
+	local VN = 0
+	local D0 = 0
+	local PrevEq = 0
+	local Score = LenB
+	local Mask = bit32.lshift(1, LenB - 1)
+
+	for Index = 0, LenA - 1 do
+		local Eq = buffer.readu32(EqTbl, bit32.lshift(buffer.readu8(BufA, Index), 2))
+		local Trans = bit32.band(bit32.lshift(bit32.band(bit32.bnot(D0), Eq), 1), PrevEq)
+		local Xv = bit32.bor(Eq, VN)
+		local NewD0 = bit32.bor(bit32.bor(bit32.bxor(bit32.bor(bit32.band(Eq, VP) + VP, 0), VP), Xv), Trans)
+		local Ph = bit32.bor(VN, bit32.bnot(bit32.bor(NewD0, VP)))
+		local Nh = bit32.band(VP, NewD0)
+
+		if bit32.btest(Ph, Mask) then
+			Score += 1
+		elseif bit32.btest(Nh, Mask) then
+			Score -= 1
+		end
+
+		Ph = bit32.bor(bit32.lshift(Ph, 1), 1)
+		Nh = bit32.lshift(Nh, 1)
+		VP = bit32.bor(Nh, bit32.bnot(bit32.bor(NewD0, Ph)))
+		VN = bit32.band(Ph, NewD0)
+		D0 = NewD0
+		PrevEq = Eq
+	end
+
+	for Index = 0, LenB - 1 do
+		buffer.writeu32(EqTbl, bit32.lshift(buffer.readu8(BufB, Index), 2), 0)
+	end
+
+	return Score
+end
+
 local function Levenshtein(A: string, B: string): number
 	if A == B then
 		return 0
@@ -101,13 +197,16 @@ local function Levenshtein(A: string, B: string): number
 	if LenB == 0 then
 		return LenA
 	end
-	-- Keep shorter string as B to minimize row size
 	if LenA < LenB then
 		A, B = B, A
 		LenA, LenB = LenB, LenA
 	end
 
 	local BufA, _, BufB, _ = LoadStrings(A, B)
+	if LenB <= 32 then
+		return MyersLevenshteinCore(BufA, LenA, BufB, LenB, GetPeqBuffer())
+	end
+
 	local RowBytes = bit32.lshift(LenB + 1, 2)
 	local Prev, KeepP = EnsureBuffer(RowBufA, RowBytes)
 	if KeepP then
@@ -180,8 +279,15 @@ local function DamerauLevenshtein(A: string, B: string): number
 	if LenB == 0 then
 		return LenA
 	end
+	if LenA < LenB then
+		A, B = B, A
+		LenA, LenB = LenB, LenA
+	end
 
 	local BufA, _, BufB, _ = LoadStrings(A, B)
+	if LenB <= 32 then
+		return HyyroDamerauCore(BufA, LenA, BufB, LenB, GetPeqBuffer())
+	end
 	local RowBytes = bit32.lshift(LenB + 1, 2)
 	local P2, K2 = EnsureBuffer(RowBufA, RowBytes)
 	if K2 then
@@ -341,6 +447,7 @@ local function ClearCaches(): ()
 	StrBufB = nil
 	FlagBufA = nil
 	FlagBufB = nil
+	PeqBuf = nil
 end
 
 Lazy.RegisterCacheCleaner(ClearCaches)

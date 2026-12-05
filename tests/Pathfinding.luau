@@ -157,6 +157,31 @@ Testing.Describe("Pathfinding", function()
 			Testing.Expect(CycleErr).ToBeDefined()
 		end)
 	end)
+
+	Testing.Describe("Grid Validations", function()
+		Testing.Test("Non-power-of-two width (49x10) and undersized buffer rejection", function()
+			local Width = 49
+			local Height = 10
+			local Grid = buffer.create(Width * Height)
+			buffer.fill(Grid, 0, 1)
+			local PathA = Pathfinding.AStar.GridSearch(Width, Height, Grid, 0, 0, 48, 9, true)
+			local PathJ = Pathfinding.JumpPointSearch.Search(Width, Height, Grid, 0, 0, 48, 9)
+			local Field = Pathfinding.FlowField.Build(Width, Height, Grid, 48, 9)
+			Testing.Expect(PathA).ToBeDefined()
+			Testing.Expect(PathJ).ToBeDefined()
+			Testing.Expect(Field:GetCost(0, 1)).ToBeLessThan(math.huge)
+
+			Testing.Expect(function()
+				Pathfinding.AStar.GridSearch(10, 10, buffer.create(50), 0, 0, 9, 9)
+			end).ToThrow()
+			Testing.Expect(function()
+				Pathfinding.FlowField.Build(10, 10, buffer.create(50), 9, 9)
+			end).ToThrow()
+			Testing.Expect(function()
+				Pathfinding.JumpPointSearch.Search(10, 10, buffer.create(50), 0, 0, 9, 9)
+			end).ToThrow()
+		end)
+	end)
 end)
 
 return 0

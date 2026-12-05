@@ -129,8 +129,8 @@ local function New<T>(
 	MaxItems: number?,
 	MaxDepth: number?
 ): Quadtree<T>
-	if MinX >= MaxX or MinY >= MaxY then
-		error("Quadtree.New expected MinX < MaxX and MinY < MaxY", 2)
+	if MinX ~= MinX or MaxX ~= MaxX or MinY ~= MinY or MaxY ~= MaxY or MinX >= MaxX or MinY >= MaxY then
+		error("Quadtree.New expected finite MinX < MaxX and MinY < MaxY", 2)
 	end
 
 	local Data: QuadtreeData<T> = {
@@ -304,7 +304,7 @@ local function QueryCircle<T>(
 	Out: { T }?
 ): { T }
 	local Results = if Out ~= nil then Out else {}
-	if Radius < 0 then
+	if Radius ~= Radius or Radius < 0 then
 		return Results
 	end
 	QueryCircleNode(self.Root, CenterX, CenterY, Radius * Radius, Results, #Results)

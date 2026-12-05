@@ -164,7 +164,7 @@ end
 @native
 local function QueryRadius<T>(self: SpatialHashGridData<T>, Center: vector, Radius: number, Out: { T }?): { T }
 	local Results = if Out ~= nil then Out else {}
-	if Radius < 0 then
+	if Radius ~= Radius or Radius < 0 or Radius == math.huge then
 		return Results
 	end
 
@@ -216,6 +216,9 @@ local function QueryBox<T>(self: SpatialHashGridData<T>, Min: vector, Max: vecto
 
 	local MinX, MinY, MinZ = Min.x, Min.y, Min.z
 	local MaxX, MaxY, MaxZ = Max.x, Max.y, Max.z
+	if MinX > MaxX or MinY > MaxY or MinZ > MaxZ or MinX ~= MinX or MinY ~= MinY or MinZ ~= MinZ or MaxX ~= MaxX or MaxY ~= MaxY or MaxZ ~= MaxZ then
+		return Results
+	end
 
 	for X = MinCell.x, MaxCell.x do
 		for Y = MinCell.y, MaxCell.y do

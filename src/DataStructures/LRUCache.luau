@@ -129,7 +129,6 @@ local function Set<K, V>(self: LRUCacheData<K, V>, Key: K, Value: V): ()
 
 	local Count = self.Count
 	if Count >= self.Capacity then
-		-- Recycle the least-recently-used tail node in place (zero allocation)
 		local Evicted = Root.Previous
 		Map[Evicted.Key] = nil :: any
 		Evicted.Key = Key
