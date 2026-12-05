@@ -27,7 +27,9 @@ Testing.Describe("Base64", function()
 		Testing.Test(Info.Description, function()
 			local Result
 			if Info.Algorithm == "Decode" then
-				Result = buffer.tostring(Algorithm.Decode(buffer.fromstring(TestString)))
+				local Decoded = Algorithm.Decode(buffer.fromstring(TestString))
+				Testing.Expect(Decoded).ToBeDefined()
+				Result = buffer.tostring(Decoded :: buffer)
 			elseif Info.Algorithm == "Encode" then
 				Result = buffer.tostring(Algorithm.Encode(buffer.fromstring(TestString)))
 			end

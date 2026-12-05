@@ -11,4 +11,24 @@ Testing.Describe("Encoding", function()
 	require("../tests/JSON")
 end)
 
+Testing.Describe("DataStructures", function()
+	require("../tests/DataStructures")
+end)
+
+Testing.Describe("Spatial", function()
+	require("../tests/Spatial")
+end)
+
+Testing.Describe("Pathfinding", function()
+	require("../tests/Pathfinding")
+end)
+
+Testing.Describe("Search & Sorting", function()
+	require("../tests/SearchAndSorting")
+end)
+
+Testing.Describe("Library", function()
+	require("../tests/Lazy")
+end)
+
 Testing.Complete()

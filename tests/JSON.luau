@@ -24,8 +24,7 @@ type Groups = {
 	[string]: {TestVector},
 }
 
---local Algorithm = if IsCLI then require("../src/Encoding/JSON") else require("../Encoding/JSON")
-local Algorithm = require("../src/Encoding/JSON/old")
+local Algorithm = require("../src/Encoding/JSON")
 
 local function ValueMatches(Left: any, Right: any): boolean
 	if type(Left) == "table" and type(Right) == "table" then
@@ -36,7 +35,7 @@ local function ValueMatches(Left: any, Right: any): boolean
 		for Key, Value in Right do
 			local LeftValue = Left[Key]
 
-			if not LeftValue then
+			if LeftValue == nil then
 				return false
 			end
 
@@ -121,6 +120,7 @@ local TestVectors: Groups = {
 			Description = "Negative indices are treated as keys",
 			Input = {[-1] = 1},
 			Expected = '{"-1":1}',
+			FilteredInput = {["-1"] = 1},
 		},
 	},
 
@@ -253,7 +253,31 @@ local TestVectors: Groups = {
 		{
 			Description = "Escaping closing quote",
 			Input = '"Hello\\"',
+			Message = "unterminated string"
+		},
+
+		{
+			Description = "Unescaped control character in string",
+			Input = '"Hello\nWorld"',
 			Message = "invalid control character in string"
+		},
+
+		{
+			Description = "Lone high surrogate",
+			Input = '"\\uD800"',
+			Message = "expected low surrogate"
+		},
+
+		{
+			Description = "Lone low surrogate",
+			Input = '"\\uDC00"',
+			Message = "unexpected low surrogate"
+		},
+
+		{
+			Description = "Leading zero in number",
+			Input = "01",
+			Message = "trailing data after JSON value"
 		},
 
 		{
@@ -310,6 +334,44 @@ Testing.Describe("JSON", function()
 	for Name, Group in TestVectors do
 		TestGroup(Name, Group)
 	end
+
+	Testing.Describe("Escapes, Unicode, Numbers, Buffers", function()
+		Testing.Test("Escapes roundtrip", function()
+			local Original = 'Line1\nLine2\t"Quoted"\\Slash\r\b\f\001\031'
+			local Encoded = Algorithm.Encode(Original)
+			Testing.Expect(Encoded).ToBe('"Line1\\nLine2\\t\\"Quoted\\"\\\\Slash\\r\\b\\f\\u0001\\u001f"')
+			Testing.Expect(Algorithm.Decode(Encoded)).ToBe(Original)
+		end)
+
+		Testing.Test("Unicode and surrogate pairs", function()
+			local Decoded = Algorithm.Decode('"\\u0041\\u00e9\\u4e2d\\uD83D\\uDE00"')
+			Testing.Expect(Decoded).ToBe("A\xC3\xA9\xE4\xB8\xAD\xF0\x9F\x98\x80")
+		end)
+
+		Testing.Test("Numbers and decimals roundtrip", function()
+			local Values = { 0, -1, 7, 42, 999, 1000, 12345, 99999999, -99999999, 100000000, 9007199254740991, 0.125, -3.141592653589793, 1e-10, 1.5e20, 1e30 }
+			local Encoded = Algorithm.Encode(Values)
+			local Decoded = Algorithm.Decode(Encoded)
+			for Index, Expected in Values do
+				Testing.Expect(Decoded[Index]).ToBe(Expected)
+			end
+		end)
+
+		Testing.Test("Pretty-printed JSON from buffer", function()
+			local Input = buffer.fromstring('{\n\t"ok": true,\r\n\t"list": [ 1, false, null, "hi" ]\n}')
+			local Decoded = Algorithm.Decode(Input)
+			Testing.Expect(Decoded.ok).ToBe(true)
+			Testing.Expect(Decoded.list[1]).ToBe(1)
+			Testing.Expect(Decoded.list[2]).ToBe(false)
+			Testing.Expect(Decoded.list[3]).ToBe(Algorithm.Null)
+			Testing.Expect(Decoded.list[4]).ToBe("hi")
+		end)
+
+		Testing.Test("ClearCaches leaves encode/decode working", function()
+			Algorithm.ClearCaches()
+			Testing.Expect(Algorithm.Decode(Algorithm.Encode({ A = 1, B = "ok" })).B).ToBe("ok")
+		end)
+	end)
 end)
 
 return 0

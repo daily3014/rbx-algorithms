@@ -10,19 +10,11 @@ type Bridge = {
 
 zune = (nil) :: {} -- prevent "zune is not defined" error, only works if you set it to nil
 
-local ShouldDetectRuntime = false -- zune doesn't support integers yet and lute can't load modules that yield..
+local ShouldDetectRuntime = false -- lute can't load modules that yield..
 local Bridge: Bridge = {
 	-- roblox specific global
 	IsCLI = game == nil
 }
-
-if Bridge.IsCLI and not integer then
-	if not ShouldDetectRuntime then
-		error("The runtime you're using is likely outdated or has the integer FFlags disabled!! Use Luau's CLI")
-	end
-
-	error("The runtime you're using is likely outdated or has the integer FFlags disabled!! Use Luau's CLI or a runtime that is up to date (e.g Lute)")
-end
 
 local function ModuleExists(Path: string): boolean
 	return (pcall(require, Path))

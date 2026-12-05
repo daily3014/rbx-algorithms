@@ -1,19 +1,38 @@
 --!strict
-local Types = require("./Types")
-type Pathfinding = Types.Pathfinding
+--!optimize 2
 
-local Map: {[any]: string} = table.freeze({
-	AStar = "@self/AStar",
-}) :: any
+--[=[
+	Pathfinding: lazy group exposing graph and grid pathfinding algorithms
+	(AStar, Dijkstra, BFS, FlowField, JumpPointSearch, TopologicalSort).
 
-local Algorithms: Pathfinding = setmetatable({ _Map = Map }, {
-	__index = function(self, Key)
-		if not Map[Key] then
-			error(`{Key} doesn't exist`, 2)
-		end
+	Return type: read-only Pathfinding group table
+	Example usage:
+		local Path = Algorithms.Pathfinding.BFS.ShortestPath("A", "Z", GetNeighbors)
+--]=]
 
-		self[Key] = require(Map[Key])
-	end
-}) :: any
+local Lazy = require("./Lazy")
 
-return Algorithms
+local Pathfinding = Lazy.Group("Pathfinding", {
+	AStar = function()
+		return require("@self/AStar")
+	end,
+	Dijkstra = function()
+		return require("@self/Dijkstra")
+	end,
+	BFS = function()
+		return require("@self/BFS")
+	end,
+	FlowField = function()
+		return require("@self/FlowField")
+	end,
+	JumpPointSearch = function()
+		return require("@self/JumpPointSearch")
+	end,
+	TopologicalSort = function()
+		return require("@self/TopologicalSort")
+	end,
+})
+
+export type Pathfinding = typeof(Pathfinding)
+
+return Pathfinding

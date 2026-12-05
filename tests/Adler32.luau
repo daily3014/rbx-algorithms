@@ -22,6 +22,9 @@ local TestVectors: TestVectors = {
 	[string.rep("a", 119)] = { Description = "119 Characters", Expected = 0x92712d18 },
 	[string.rep("a", 239)] = { Description = "239 Characters", Expected = 0x766d5a90 },
 	[string.rep("a", 1024)] = { Description = "Long String", Expected = 0xf3788410 },
+	[string.rep("a", 5552)] = { Description = "Exact NMAX (5552)", Expected = 0x47333829 },
+	[string.rep("a", 11104)] = { Description = "Exact 2*NMAX (11104)", Expected = 0xb9447051 },
+	[string.rep("\xff", 65536)] = { Description = "64KB 0xFF Worst Case", Expected = 0x77970ef2 },
 	[string.rep("a", 199999)] = { Description = "Really Long String", Expected = 0xb6551638 },
 	[string.rep("a", 1e6)] = { Description = "Million", Expected = 0x15d870f9 },
 }
@@ -33,6 +36,11 @@ Testing.Describe("Adler32", function()
 			Testing.Expect(Result).ToBe(Info.Expected)
 		end)
 	end
+
+	Testing.Test("Direct string input", function()
+		Testing.Expect(Algorithm("Wikipedia")).ToBe(0x11e60398)
+		Testing.Expect(Algorithm(string.rep("a", 1024))).ToBe(0xf3788410)
+	end)
 end)
 
 return 0

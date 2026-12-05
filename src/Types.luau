@@ -1,37 +1,27 @@
-type Data = buffer | string
+--!strict
 
-export type Checksums = {
-	Adler32: (Message: Data) -> number,
-	CRC32: (Message: Data) -> number
-}
+--[=[
+	Types: re-exports the library's public group types from their owners.
 
-export type Encoding = {
-	Base64: {
-		Encode: (Input: Data) -> buffer,
-		Decode: (Input: Data) -> buffer
-	},
+	Return type: 0
+--]=]
 
-	Hexadecimal: {
-		Encode: (Input: Data) -> string,
-		Decode: (Input: Data) -> buffer
-	},
+local Root = require("./")
+local Checksums = require("./Checksums")
+local DataStructures = require("./DataStructures")
+local Encoding = require("./Encoding")
+local Pathfinding = require("./Pathfinding")
+local Search = require("./Search")
+local Sorting = require("./Sorting")
+local Spatial = require("./Spatial")
 
-	JSON: {
-		Encode: (Value: any) -> string,
-		Decode: (Input: Data) -> any
-	}
-}
-
-export type Pathfinding = {
-
-}
-
-export type Groups = {
-	Preload: (Modules: {string}) -> (),
-
-	Checksums: Checksums,
-	Pathfinding: Pathfinding,
-	Encoding: Encoding
-}
+export type Checksums = Checksums.Checksums
+export type DataStructures = DataStructures.DataStructures
+export type Encoding = Encoding.Encoding
+export type Pathfinding = Pathfinding.Pathfinding
+export type Search = Search.Search
+export type Sorting = Sorting.Sorting
+export type Spatial = Spatial.Spatial
+export type Groups = Root.Algorithms
 
 return 0

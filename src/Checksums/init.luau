@@ -1,20 +1,25 @@
 --!strict
-local Types = require("./Types")
-type Checksums = Types.Checksums
+--!optimize 2
 
-local Map: {[any]: string} = table.freeze({
-	CRC32 = "@self/CRC32",
-	Adler32 = "@self/Adler32"
-}) :: any
+--[=[
+	Checksums: lazy group exposing checksum algorithms (Adler32, CRC32).
 
-local Algorithms: Checksums = setmetatable({ _Map = Map }, {
-	__index = function(self, Key)
-		if not Map[Key] then
-			error(`{Key} doesn't exist`, 2)
-		end
+	Return type: read-only Checksums group table
+	Example usage:
+		local Hash = Algorithms.Checksums.CRC32("Hello World")
+--]=]
 
-		self[Key] = require(Map[Key])
-	end
-}) :: any
+local Lazy = require("./Lazy")
 
-return Algorithms
+local Checksums = Lazy.Group("Checksums", {
+	Adler32 = function()
+		return require("@self/Adler32")
+	end,
+	CRC32 = function()
+		return require("@self/CRC32")
+	end,
+})
+
+export type Checksums = typeof(Checksums)
+
+return Checksums

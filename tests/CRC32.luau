@@ -29,10 +29,15 @@ local TestVectors: TestVectors = {
 Testing.Describe("CRC32", function()
 	for TestString, Info in TestVectors do
 		Testing.Test(Info.Description, function()
-			local Result = Algorithm(buffer.fromstring(TestString), "Iso", false) :: number
+			local Result = Algorithm(buffer.fromstring(TestString))
 			Testing.Expect(Result).ToBe(Info.Expected)
 		end)
 	end
+
+	Testing.Test("Direct string input", function()
+		Testing.Expect(Algorithm("The quick brown fox jumps over the lazy dog.")).ToBe(0x519025E9)
+		Testing.Expect(Algorithm(string.rep("a", 1024))).ToBe(0x7C5597B9)
+	end)
 end)
 
 return 0
